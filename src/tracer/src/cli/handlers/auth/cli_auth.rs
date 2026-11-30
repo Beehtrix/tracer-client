@@ -36,19 +36,20 @@ pub async fn auth(
     // Getting the auth page url, it might redirect to the sign-in or sign-up page based on the AuthType
     let auth_page_url = get_auth_url(platform, auth_type, is_development_environment);
 
-    println!("Opening browser window to {}", auth_page_url.cyan());
-    println!(
-        "If the browser doesn't open automatically, go to: {}",
-        auth_page_url.cyan()
-    );
-
     // Getting the redirect url based on the platform
     let redirect_url = get_auth_redirect_url(platform, is_development_environment);
 
     let now_system_date = SystemTime::now();
 
-    // open the browser window to auth
-    browser_utils::open_url(&auth_page_url);
+    if browser_utils::open_url(&auth_page_url) {
+        println!("Opening browser window to {}", auth_page_url.cyan());
+        println!(
+            "If the browser doesn't open automatically, go to: {}",
+            auth_page_url.cyan()
+        );
+    } else {
+        print_headless_login_hint(&auth_page_url);
+    }
 
     // start a server with cancellation support
     // the cancellation token is used to shut down the server when the token is received
@@ -110,6 +111,19 @@ pub async fn auth(
         "Welcome back{}! Run `tracer init` to start a new run.",
         user_name
     ))
+}
+
+fn print_headless_login_hint(auth_page_url: &str) {
+    println!("{}", headless_login_hint(auth_page_url));
+}
+
+fn headless_login_hint(auth_page_url: &str) -> String {
+    format!(
+        "Could not open a browser on this machine.\n\
+         Open this URL in a browser to sign in:\n  {}\n\
+         If you already have a JWT for this account, you can skip the browser and run:\n  tracer init --token <jwt>",
+        auth_page_url.cyan()
+    )
 }
 
 pub async fn start_login_server(
@@ -197,5 +211,19 @@ async fn wait_for_token(date: SystemTime) -> Option<String> {
 
         // poll every 1 second
         sleep(Duration::from_secs(1)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::headless_login_hint;
+
+    #[test]
+    fn headless_hint_includes_the_auth_url_and_token_fallback() {
+        let url = "https://sign-in.example.test/auth?x=1";
+        let hint = headless_login_hint(url);
+
+        assert!(hint.contains(url));
+        assert!(hint.contains("tracer init --token <jwt>"));
     }
 }

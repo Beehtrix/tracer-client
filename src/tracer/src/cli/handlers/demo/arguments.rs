@@ -27,6 +27,7 @@ Common options:
   -e, --environment     Execution context [ci-cd|sandbox|local]
       --instance-type   Cloud compute type (e.g., m5.large)
   -i, --interactive     Input prompts: [none|minimal|required] (default: minimal)
+      --force-procfs    Use /proc polling instead of eBPF (no root/sudo needed)
 
 "#)]
 pub struct TracerCliDemoArgs {
@@ -71,6 +72,10 @@ pub struct DemoInitArgs {
     /// Input prompts: [none|minimal|required] (default: minimal)
     #[clap(short = 'i', long, default_value = "minimal")]
     pub interactive: crate::cli::handlers::init::arguments::PromptMode,
+
+    /// Use /proc polling instead of eBPF, so the demo runs without root/sudo privileges
+    #[clap(long)]
+    pub force_procfs: bool,
 }
 
 impl DemoInitArgs {
@@ -80,6 +85,7 @@ impl DemoInitArgs {
             pipeline_name: self.pipeline_name,
             run_name: self.run_name,
             interactive_prompts: self.interactive,
+            force_procfs: self.force_procfs,
             tags: PipelineTags {
                 environment: self.environment,
                 instance_type: self.instance_type,
@@ -114,5 +120,45 @@ impl TracerCliDemoArgs {
         // Since we removed the command structure, we need a different way to handle list
         // For now, we'll check if the pipeline_id is "list"
         self.demo_pipeline_id.as_deref() == Some("list")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TracerCliDemoArgs;
+    use clap::{CommandFactory, FromArgMatches, Parser};
+
+    #[derive(Parser, Debug)]
+    struct DemoCli {
+        #[command(flatten)]
+        demo: TracerCliDemoArgs,
+    }
+
+    fn parse(args: &[&str]) -> TracerCliDemoArgs {
+        let mut argv = vec!["tracer-demo"];
+        argv.extend_from_slice(args);
+        let matches = DemoCli::command()
+            .try_get_matches_from(argv)
+            .expect("demo arguments should parse");
+        DemoCli::from_arg_matches(&matches)
+            .expect("demo arguments should convert")
+            .demo
+    }
+
+    #[test]
+    fn force_procfs_is_accepted_and_reaches_init_args() {
+        let demo = parse(&["fastquorum", "--force-procfs"]);
+        assert!(demo.init_args.force_procfs);
+
+        let (init_args, _) = demo
+            .resolve_demo_arguments()
+            .expect("demo arguments should resolve");
+        assert!(init_args.force_procfs);
+    }
+
+    #[test]
+    fn force_procfs_defaults_to_off() {
+        let demo = parse(&["fastquorum"]);
+        assert!(!demo.init_args.force_procfs);
     }
 }
